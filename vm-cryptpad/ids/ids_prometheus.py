@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
+import os
 from scapy.all import sniff, TCP, IP
 from prometheus_client import start_http_server, Counter
 import sys
 
 # --- CONFIGURATION ---
-INTERFACE = "ens33"   # Interface réseau de ta VM CryptPad
+# Interface réseau : argument, variable IDS_INTERFACE, ou ens33 par défaut (vérifier avec "ip a")
+INTERFACE = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("IDS_INTERFACE", "ens33")
 PORT = 8000           # Port d'écoute pour Prometheus
 
 # --- DÉFINITION DES MÉTRIQUES ---

@@ -1,0 +1,34 @@
+groups:
+  - name: openera
+    rules:
+      - alert: AttaqueDetectee
+        expr: sum by (type) (increase(ids_attacks_total[1m])) > 0
+        labels:
+          gravite: critique
+        annotations:
+          resume: "Attaque {{ $labels.type }} détectée par l'IDS"
+
+      - alert: SiteInjoignable
+        expr: probe_success == 0
+        for: 30s
+        labels:
+          gravite: critique
+        annotations:
+          resume: "{{ $labels.instance }} ne répond plus"
+
+      - alert: CibleHorsLigne
+        expr: up == 0
+        for: 30s
+        labels:
+          gravite: avertissement
+        annotations:
+          resume: "Prometheus ne joint plus {{ $labels.job }}"
+
+      # Un IDS arrêté ne signale aucune attaque : sans cette règle, tout paraîtrait normal
+      - alert: IDSAveugle
+        expr: ids_sniffer_actif == 0
+        for: 30s
+        labels:
+          gravite: critique
+        annotations:
+          resume: "L'IDS tourne mais n'écoute plus le réseau"

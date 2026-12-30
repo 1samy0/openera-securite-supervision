@@ -1,71 +1,73 @@
 #!/usr/bin/env python3
+"""IDS : écoute le réseau, détecte les scans et expose les compteurs à Prometheus.
+
+Usage : sudo python3 ids_prometheus.py [interface]
+"""
 import os
-from scapy.all import sniff, TCP, IP
-from prometheus_client import start_http_server, Counter
 import sys
+import time
+
+from prometheus_client import Counter, Gauge, start_http_server
+from scapy.all import IP, TCP, sniff
+
+from detection import TYPES_ATTAQUE, Detecteur
 
 # --- CONFIGURATION ---
 # Interface réseau : argument, variable IDS_INTERFACE, ou ens33 par défaut (vérifier avec "ip a")
 INTERFACE = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("IDS_INTERFACE", "ens33")
-PORT = 8000           # Port d'écoute pour Prometheus
+PORT = int(os.environ.get("IDS_PORT_METRIQUES", "8000"))
+SEUIL_SYN = int(os.environ.get("IDS_SEUIL_SYN", "20"))      # nombre de SYN par IP...
+FENETRE = float(os.environ.get("IDS_FENETRE", "5"))         # ...sur ce nombre de secondes
 
-# --- DÉFINITION DES MÉTRIQUES ---
-# On compte les attaques par 'type' (XMAS, NULL, SYN_FLOOD)
-ATTACK_COUNTER = Counter('ids_attacks_total', 'Attaques détectées', ['type'])
+# --- MÉTRIQUES PROMETHEUS ---
+ATTAQUES = Counter("ids_attacks_total", "Attaques détectées", ["type"])
+PAQUETS = Counter("ids_packets_total", "Paquets TCP analysés")
+ACTIF = Gauge("ids_sniffer_actif", "1 si l'écoute réseau fonctionne, 0 sinon")
 
+# On crée chaque compteur à 0 dès le départ. Sinon la série n'existe pas avant la
+# première attaque, et increase() dans Grafana rate justement cette première attaque.
+for _type in TYPES_ATTAQUE:
+    ATTAQUES.labels(type=_type)
 
-# --- FONCTION DE DÉTECTION ---
-
-
-def traitement_paquet(packet):
-    try:
-        # On ne regarde que les paquets IP + TCP
-        if packet.haslayer(IP) and packet.haslayer(TCP):
-            flags = packet[TCP].flags
-            src_ip = packet[IP].src
-            type_attaque = None
-
-            # 1. Détection SCAN XMAS (Flags: FIN, PUSH, URG = 0x29)
-            if flags == 0x29:
-                type_attaque = "XMAS"
-
-            # 2. Détection SCAN NULL (Aucun flag = 0)
-            elif flags == 0:
-                type_attaque = "NULL"
-
-            # 3. Détection SYN FLOOD / DDoS (Flag: SYN = 0x02)
-            elif flags == 0x02:
-                type_attaque = "SYN_FLOOD"
-
-            # Si une attaque est identifiée, on l'enregistre
-            if type_attaque:
-                print(f"🚨 [ALERTE] Attaque {type_attaque} détectée depuis {src_ip}")
-                ATTACK_COUNTER.labels(type=type_attaque).inc()
-
-    except Exception:
-        # On ignore les erreurs de lecture pour ne pas arrêter le script
-        pass
+detecteur = Detecteur(SEUIL_SYN, FENETRE)
 
 
-# --- DÉMARRAGE ---
+def traiter_paquet(paquet, sur_alerte=None):
+    """Appelée par Scapy pour chaque paquet TCP capturé."""
+    if not (paquet.haslayer(IP) and paquet.haslayer(TCP)):
+        return
+    PAQUETS.inc()
+    ip_source = paquet[IP].src
+    type_attaque = detecteur.analyser(ip_source, paquet[TCP].flags)
+    if type_attaque:
+        ATTAQUES.labels(type=type_attaque).inc()
+        print(f"[ALERTE] {type_attaque} depuis {ip_source}", flush=True)
+        if sur_alerte:
+            sur_alerte(type_attaque, ip_source)
 
 
-if __name__ == '__main__':
-    print(f"--- Démarrage de l'IDS sur {INTERFACE} ---")
-    print(f"📡 Métriques disponibles sur http://0.0.0.0:{PORT}/metrics")
+def ecouter(sur_alerte=None):
+    """Écoute l'interface. Relance l'écoute si elle s'arrête (interface coupée, etc.)."""
+    while True:
+        try:
+            print(f"[INFO] Écoute sur {INTERFACE}", flush=True)
+            sniff(
+                iface=INTERFACE, filter="tcp", store=False,
+                prn=lambda paquet: traiter_paquet(paquet, sur_alerte),
+                started_callback=lambda: ACTIF.set(1),
+            )
+        except PermissionError:
+            sys.exit("[ERREUR] Droits insuffisants : relancer avec sudo.")
+        except Exception as erreur:   # l'IDS doit survivre à une coupure réseau
+            print(f"[ERREUR] Écoute interrompue : {erreur}", flush=True)
+        ACTIF.set(0)
+        time.sleep(5)
 
-    # 1. Serveur HTTP pour Prometheus (en arrière-plan)
+
+if __name__ == "__main__":
     try:
         start_http_server(PORT)
     except OSError:
-        print(f"❌ ERREUR : Le port {PORT} est déjà utilisé. Tue l'ancien script (sudo pkill -f ids_prometheus.py) !")
-        sys.exit(1)
-
-    # 2. Sniffer (bloquant), filtré sur TCP
-    try:
-        print("🔍 Surveillance du trafic en cours...")
-        sniff(iface=INTERFACE, filter="tcp", prn=traitement_paquet, store=0)
-    except PermissionError:
-        print("❌ ERREUR : Tu dois lancer ce script avec 'sudo' !")
-    except Exception as e:
-        print(f"❌ Erreur critique : {e}")
+        sys.exit(f"[ERREUR] Port {PORT} déjà utilisé : un autre IDS tourne peut-être déjà.")
+    print(f"[INFO] Métriques sur le port {PORT}", flush=True)
+    ecouter()

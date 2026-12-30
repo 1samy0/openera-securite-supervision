@@ -1,7 +1,7 @@
 module.exports = {
-    httpUnsafeOrigin: 'https://openera.example.com',
-    domain: 'https://openera.example.com',
-    httpSafeOrigin: 'https://openera.example.com',
+    httpUnsafeOrigin: process.env.CPAD_MAIN_DOMAIN || 'http://localhost:3000',
+    // En local, laisser vide : CryptPad sert alors le bac à sable sur le port 3001
+    httpSafeOrigin: process.env.CPAD_SANDBOX_DOMAIN || undefined,
 
     // Écouter sur toutes les interfaces réseau
     httpAddress: '0.0.0.0',

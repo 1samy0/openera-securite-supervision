@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 from flask import Flask, render_template_string
+import os
+import sys
 from scapy.all import sniff, TCP, IP
 from prometheus_client import start_http_server, Counter
 import threading
@@ -8,7 +10,8 @@ from datetime import datetime
 import logging
 
 # --- CONFIGURATION ---
-INTERFACE = "ens33"   # Interface réseau (vérifier avec 'ip a')
+# Interface réseau : argument, variable IDS_INTERFACE, ou ens33 par défaut (vérifier avec "ip a")
+INTERFACE = sys.argv[1] if len(sys.argv) > 1 else os.environ.get("IDS_INTERFACE", "ens33")
 PORT_METRICS = 8000   # Port pour Prometheus
 PORT_WEB = 5000       # Port du petit tableau de bord web de l'IDS
 

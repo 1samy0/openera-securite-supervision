@@ -18,9 +18,9 @@ module.exports = {
     blobStagingPath: './blobstage',
     resourcesPath: './resources',
 
-    // Taille max des fichiers : 150 Mo
+    // Taille max des fichiers : 150 Mo (même valeur dans nginx/cryptpad.conf)
     maxUploadSize: 150 * 1024 * 1024,
 
-    // Clés publiques des administrateurs (à renseigner localement)
-    adminKeys: ["[CHANGE_ME]"],
+    // Clé publique de l'administrateur : à copier depuis les paramètres de son compte CryptPad
+    adminKeys: process.env.CPAD_ADMIN_KEY ? [process.env.CPAD_ADMIN_KEY] : [],
 };

@@ -1,5 +1,9 @@
 global:
   scrape_interval: 5s
+  evaluation_interval: 5s
+
+rule_files:
+  - alertes.yml
 
 scrape_configs:
   # 1. La VM de supervision elle-même
@@ -29,7 +33,7 @@ scrape_configs:
       module: [http_2xx]
     static_configs:
       - targets:
-        - https://openera.example.com
+          - https://openera.example.com
     relabel_configs:
       - source_labels: [__address__]
         target_label: __param_target

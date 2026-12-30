@@ -5,8 +5,8 @@ services:
     container_name: cryptpad-cryptpad-1
     restart: unless-stopped
     environment:
-      - CPAD_MAIN_DOMAIN=https://openera.example.com
-      - CPAD_SANDBOX_DOMAIN=https://openera.example.com
+      - CPAD_MAIN_DOMAIN=${CPAD_MAIN_DOMAIN:-http://localhost:3000}
+      - CPAD_SANDBOX_DOMAIN=${CPAD_SANDBOX_DOMAIN:-}
       - CPAD_CONF=/cryptpad/config/config.js
     volumes:
       - ./data/blob:/cryptpad/blob
@@ -19,6 +19,7 @@ services:
       - ./config/config.js:/cryptpad/config/config.js
     ports:
       - "3000:3000"
+      - "3001:3001"
       - "3003:3003"
     ulimits:
       nofile:
@@ -28,7 +29,7 @@ services:
   # Exposé pour que la VM de supervision lise les métriques système
   node-exporter:
     image: prom/node-exporter:latest
-    container_name: monitoring_node_exporter
+    container_name: cryptpad_node_exporter
     restart: unless-stopped
     ports:
-      - "9100:9100"
+      - "${NODE_EXPORTER_PORT:-9100}:9100"

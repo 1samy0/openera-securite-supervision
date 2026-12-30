@@ -73,7 +73,7 @@ Chaque détection incrémente `ids_attacks_total{type="..."}`. Prometheus collec
 Tests réalisés en laboratoire isolé avec `hping3` depuis la VM de supervision (SYN flood, scans XMAS et NULL).
 Le script tourne en service `systemd` (`ids.service`).
 
-## Lancer le labo
+## Lancer le labo (deux VM, comme dans le projet)
 
 ```bash
 # VM cryptpad
@@ -87,6 +87,36 @@ cd vm-supervision
 cp ../.env.example .env   # puis renseigner le mot de passe Grafana
 docker compose up -d
 ```
+
+## Tester sur un seul PC (démo locale)
+
+Il faut un Linux avec Docker (ou une VM Debian/Ubuntu). En production, le projet tournait sur deux VM ;
+ici tout tourne sur la même machine, donc on décale deux ports.
+
+```bash
+git clone https://github.com/1samy0/openera-securite-supervision.git
+cd openera-securite-supervision
+
+# 1. CryptPad (+ node-exporter décalé sur le port 9101)
+cd vm-cryptpad
+NODE_EXPORTER_PORT=9101 docker compose up -d
+#    -> http://localhost:3000 (le premier démarrage prend 1 à 2 minutes)
+
+# 2. Supervision (Grafana décalé sur le port 3002)
+cd ../vm-supervision
+cp ../.env.example .env          # puis choisir un mot de passe Grafana
+GRAFANA_PORT=3002 docker compose up -d
+#    -> Prometheus : http://localhost:9090   Grafana : http://localhost:3002
+
+# 3. IDS sur l'interface locale, puis un scan XMAS pour le tester
+sudo pip install scapy prometheus_client
+sudo python3 ../vm-cryptpad/ids/ids_prometheus.py lo
+sudo hping3 -c 3 -X -p 80 127.0.0.1    # dans un autre terminal
+curl -s localhost:8000 | grep ids_attacks_total
+```
+
+En local, les cibles Prometheus du labo (adresse `10.0.0.100`, sonde HTTPS de `openera.example.com`)
+apparaissent « DOWN » : c'est normal, elles correspondent au réseau du projet.
 
 ## Intégration continue
 

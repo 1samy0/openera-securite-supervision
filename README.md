@@ -34,28 +34,54 @@ flowchart LR
 | CryptPad (Docker Compose) | Suite collaborative chiffrée côté client |
 | Nginx | Reverse proxy, terminaison TLS, redirection 80 → 443, en-têtes de sécurité, WebSocket |
 | Cloudflare Tunnel (`cloudflared`) | Publication du service sans ouvrir de port entrant |
-| IDS Python (Scapy + prometheus_client) | Détection de scans XMAS, NULL et SYN flood ; métrique `ids_attacks_total` |
+| IDS Python (Scapy + prometheus_client) | Détection des scans XMAS et NULL et des SYN flood ; métrique `ids_attacks_total` |
 | Prometheus, node-exporter, cAdvisor, Blackbox | Collecte des métriques système, conteneurs et disponibilité du site |
 | Grafana | Tableaux de bord et alertes (Slack) |
 | Script de sauvegarde + cron | Archive quotidienne des données, rotation 7 jours |
 
+## Voir le projet tourner en 5 minutes
+
+Il faut seulement [Docker](https://www.docker.com/products/docker-desktop/) (Mac, Windows ou Linux).
+
+```bash
+git clone https://github.com/1samy0/openera-securite-supervision.git
+cd openera-securite-supervision
+docker compose up -d --build
+```
+
+Sur Mac, `bash demarrer.command` fait la même chose, démarre Docker si besoin et ouvre la page.
+
+| Adresse | Ce qu'on y trouve |
+|---|---|
+| <http://localhost:8088> | **Page de contrôle** : état des services, boutons pour attaquer l'IDS, journal en direct |
+| <http://localhost:3000> | Le portail OPENERA, puis CryptPad |
+| <http://localhost:3002> | Le tableau de bord Grafana |
+| <http://localhost:9090> | Prometheus |
+
+`bash demo/test.sh` vérifie automatiquement que tout répond et que l'IDS détecte bien les attaques.
+Pour arrêter : `docker compose down` (ajouter `-v` pour effacer aussi les données).
+
 ## Contenu du dépôt
 
 ```
+compose.yaml                démo complète sur un seul PC
+demo/                       page de contrôle, générateur de paquets, test de bout en bout
 vm-cryptpad/
-  docker-compose.yml        CryptPad + node-exporter
-  config/config.js          configuration CryptPad (domaine, stockage, admins)
+  docker-compose.yml        CryptPad, node-exporter, cAdvisor
+  config/config.js          configuration CryptPad
   nginx/cryptpad.conf       reverse proxy HTTPS
-  customize/www/index.html  portail d'accueil personnalisé
-  ids/ids_prometheus.py     IDS : détection + export Prometheus
-  ids/ids_dashboard.py      variante avec mini tableau de bord web (Flask)
+  nginx/portail/index.html  portail d'accueil personnalisé
+  ids/detection.py          règles de détection (sans dépendance, testées)
+  ids/ids_prometheus.py     écoute réseau + export Prometheus
+  ids/ids_dashboard.py      même IDS avec une page web
 vm-supervision/
   docker-compose.yml        Prometheus, Grafana, node-exporter, Blackbox
-  config/prometheus.yml     cibles de collecte (VM, IDS, cAdvisor, site)
+  config/                   cibles, alertes, tableau de bord Grafana
 scripts/
-  generate_ssl.sh           génération du certificat et protection de la clé privée
-  backup_cryptpad.sh        sauvegarde + rotation
-.github/workflows/ci.yml    pipeline d'intégration continue
+  generate_ssl.sh           certificat et clé privée
+  backup_cryptpad.sh        sauvegarde, vérification, rotation
+tests/                      tests unitaires de l'IDS
+docs/AUDIT.md               problèmes trouvés à la relecture, corrections, limites
 ```
 
 ## L'IDS en bref
@@ -64,73 +90,55 @@ Le script écoute l'interface réseau avec Scapy et regarde les **flags TCP** de
 
 | Flags | Valeur | Interprétation |
 |---|---|---|
-| FIN + PSH + URG | `0x29` | scan XMAS |
-| aucun | `0x00` | scan NULL |
-| SYN seul | `0x02` | SYN flood (compté puis seuillé dans Grafana) |
+| FIN + PSH + URG | `0x29` | scan XMAS : alerte dès le premier paquet |
+| aucun | `0x00` | scan NULL : alerte dès le premier paquet |
+| SYN seul | `0x02` | normal en soi ; SYN flood au-delà de 20 en 5 secondes pour une même IP |
 
-Chaque détection incrémente `ids_attacks_total{type="..."}`. Prometheus collecte la métrique toutes les 5 s ; Grafana affiche `increase(ids_attacks_total[1m])` et déclenche une alerte Slack au-delà d'un seuil (pour ignorer le bruit de fond normal des connexions).
+Chaque détection incrémente `ids_attacks_total{type="..."}`. Prometheus collecte la métrique toutes les 5 s et
+déclenche l'alerte `AttaqueDetectee` ; Grafana affiche `increase(ids_attacks_total[1m])`.
 
-Tests réalisés en laboratoire isolé avec `hping3` depuis la VM de supervision (SYN flood, scans XMAS et NULL).
-Le script tourne en service `systemd` (`ids.service`).
+Pendant le projet, les tests ont été faits en laboratoire isolé avec `hping3` depuis la VM de supervision, et
+les alertes partaient sur Slack.
 
-## Lancer le labo (deux VM, comme dans le projet)
-
-```bash
-# VM cryptpad
-sudo ./scripts/generate_ssl.sh
-cd vm-cryptpad && docker compose up -d
-sudo pip install scapy prometheus_client
-sudo python3 ids/ids_prometheus.py
-
-# VM supervision
-cd vm-supervision
-cp ../.env.example .env   # puis renseigner le mot de passe Grafana
-docker compose up -d
-```
-
-## Tester sur un seul PC (démo locale)
-
-Il faut un Linux avec Docker (ou une VM Debian/Ubuntu). En production, le projet tournait sur deux VM ;
-ici tout tourne sur la même machine, donc on décale deux ports.
+## Installer sur deux VM (comme dans le projet)
 
 ```bash
-git clone https://github.com/1samy0/openera-securite-supervision.git
-cd openera-securite-supervision
+# --- VM cryptpad (Debian) ---
+sudo apt install nginx python3-scapy python3-prometheus-client python3-flask
+sudo bash scripts/generate_ssl.sh openera.example.com
+sudo cp vm-cryptpad/nginx/cryptpad.conf /etc/nginx/sites-enabled/
+sudo mkdir -p /var/www/openera && sudo cp vm-cryptpad/nginx/portail/index.html /var/www/openera/
+sudo nginx -t && sudo systemctl reload nginx
 
-# 1. CryptPad (+ node-exporter décalé sur le port 9101)
 cd vm-cryptpad
-NODE_EXPORTER_PORT=9101 docker compose up -d
-#    -> http://localhost:3000 (le premier démarrage prend 1 à 2 minutes)
+mkdir -p data/{blob,block,customize,data,files}
+sudo chown -R 4001:4001 data          # utilisateur du conteneur CryptPad
+docker compose up -d
+sudo python3 ids/ids_prometheus.py ens33   # interface à vérifier avec « ip a »
 
-# 2. Supervision (Grafana décalé sur le port 3002)
-cd ../vm-supervision
-cp ../.env.example .env          # puis choisir un mot de passe Grafana
-GRAFANA_PORT=3002 docker compose up -d
-#    -> Prometheus : http://localhost:9090   Grafana : http://localhost:3002
-
-# 3. IDS sur l'interface locale, puis un scan XMAS pour le tester
-sudo pip install scapy prometheus_client
-sudo python3 ../vm-cryptpad/ids/ids_prometheus.py lo
-sudo hping3 -c 3 -X -p 80 127.0.0.1    # dans un autre terminal
-curl -s localhost:8000 | grep ids_attacks_total
+# --- VM supervision ---
+cp .env.example vm-supervision/.env   # puis changer le mot de passe Grafana
+cd vm-supervision && docker compose up -d
 ```
 
-En local, les cibles Prometheus du labo (adresse `10.0.0.100`, sonde HTTPS de `openera.example.com`)
-apparaissent « DOWN » : c'est normal, elles correspondent au réseau du projet.
+Le domaine `openera.example.com` et l'adresse `10.0.0.100` sont des exemples à remplacer.
 
 ## Intégration continue
 
 À chaque push, GitHub Actions :
-1. vérifie le code Python (`flake8`) et sa compilation ;
+
+1. vérifie le style du code Python et lance les tests de l'IDS ;
 2. analyse les scripts Bash (`shellcheck`) ;
-3. valide les fichiers YAML et les fichiers Docker Compose ;
-4. recherche des secrets oubliés (`gitleaks`).
+3. valide les fichiers YAML, Docker Compose, Prometheus et Nginx ;
+4. **lance toute la démo, attaque l'IDS et vérifie qu'il détecte** (`demo/test.sh`) ;
+5. recherche des secrets oubliés (`gitleaks`).
 
 ## Ce que j'ai appris / améliorations possibles
 
 - Ne jamais versionner de secrets : `.gitignore` sur `*.key`, `*.crt`, `*.pem`, `.env`, et scan automatique en CI.
-- Régler les seuils d'alerte pour éviter l'« alert fatigue ».
-- Pistes : certificats Let's Encrypt avec renouvellement automatique, IDS conteneurisé, détection par fenêtre temporelle (nombre de SYN par IP et par seconde), test de restauration automatisé des sauvegardes, déploiement de cette stack depuis la pipeline.
+- Régler les seuils d'alerte pour éviter l'« alert fatigue » : trop d'alertes, plus personne ne les lit.
+- Tester vraiment : plusieurs défauts listés dans [l'audit](docs/AUDIT.md) ne se voyaient pas à la lecture.
+- Pistes : certificats Let's Encrypt, sauvegardes hors de la VM, test de restauration, déploiement depuis la pipeline.
 
 ## Équipe
 

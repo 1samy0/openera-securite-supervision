@@ -1,0 +1,39 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  # 1. La VM de supervision elle-même
+  - job_name: 'monitoring-local'
+    static_configs:
+      - targets: ['node-exporter:9100']
+
+  # 2. La VM CryptPad (CPU, RAM, disque)
+  - job_name: 'cryptpad-server'
+    static_configs:
+      - targets: ['10.0.0.100:9100']
+
+  # 3. L'IDS Python (attaques détectées)
+  - job_name: 'ids_python'
+    static_configs:
+      - targets: ['10.0.0.100:8000']
+
+  # 4. cAdvisor (métriques par conteneur Docker)
+  - job_name: 'cadvisor'
+    static_configs:
+      - targets: ['10.0.0.100:8080']
+
+  # 5. Blackbox : le site répond-il en HTTP 2xx ?
+  - job_name: 'website_status'
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+        - https://openera.example.com
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115

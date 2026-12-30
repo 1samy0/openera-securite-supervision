@@ -1,35 +1,55 @@
+# VM cryptpad : CryptPad + les sondes lues par la VM de supervision
 services:
   cryptpad:
-    image: "cryptpad/cryptpad:version-2025.6.0"
+    image: cryptpad/cryptpad:version-2025.6.0
+    container_name: cryptpad
     hostname: cryptpad
-    container_name: cryptpad-cryptpad-1
     restart: unless-stopped
     environment:
-      - CPAD_MAIN_DOMAIN=${CPAD_MAIN_DOMAIN:-http://localhost:3000}
-      - CPAD_SANDBOX_DOMAIN=${CPAD_SANDBOX_DOMAIN:-}
-      - CPAD_CONF=/cryptpad/config/config.js
+      CPAD_CONF: /cryptpad/config/config.js
+      CPAD_MAIN_DOMAIN: ${CPAD_MAIN_DOMAIN:-https://openera.example.com}
+      CPAD_SANDBOX_DOMAIN: ${CPAD_SANDBOX_DOMAIN:-https://sandbox.openera.example.com}
+      CPAD_ADMIN_KEY: ${CPAD_ADMIN_KEY:-}
     volumes:
+      # Sous Linux, ces dossiers doivent appartenir à l'utilisateur 4001 (voir README)
       - ./data/blob:/cryptpad/blob
       - ./data/block:/cryptpad/block
-      - ./customize:/cryptpad/customize
+      - ./data/customize:/cryptpad/customize
       - ./data/data:/cryptpad/data
       - ./data/files:/cryptpad/datastore
-      - ./onlyoffice-dist:/cryptpad/www/common/onlyoffice/dist
-      - ./onlyoffice-conf:/cryptpad/onlyoffice-conf
-      - ./config/config.js:/cryptpad/config/config.js
+      - ./config/config.js:/cryptpad/config/config.js:ro
     ports:
-      - "3000:3000"
-      - "3001:3001"
-      - "3003:3003"
+      # Joignable seulement par Nginx, sur la même machine
+      - "127.0.0.1:3000:3000"
     ulimits:
       nofile:
         soft: 1000000
         hard: 1000000
 
-  # Exposé pour que la VM de supervision lise les métriques système
+  # Métriques système (CPU, RAM, disque) de la VM
   node-exporter:
-    image: prom/node-exporter:latest
+    image: prom/node-exporter:v1.13.1
     container_name: cryptpad_node_exporter
     restart: unless-stopped
+    pid: host
+    command: --path.rootfs=/host
+    volumes:
+      - /:/host:ro,rslave
     ports:
-      - "${NODE_EXPORTER_PORT:-9100}:9100"
+      - "9100:9100"
+
+  # Métriques de chaque conteneur
+  cadvisor:
+    image: ghcr.io/google/cadvisor:0.55.1
+    container_name: cryptpad_cadvisor
+    restart: unless-stopped
+    privileged: true
+    devices:
+      - /dev/kmsg
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    ports:
+      - "8080:8080"

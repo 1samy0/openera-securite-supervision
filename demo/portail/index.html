@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OPENERA - Page de contrôle</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --fond: light-dark(#f4f6f8, #10151b);
+    --carte: light-dark(#ffffff, #19212a);
+    --texte: light-dark(#17212b, #e6ebf0);
+    --doux: light-dark(#55636f, #9aa8b5);
+    --trait: light-dark(#d9e0e6, #2b3641);
+    --accent: light-dark(#0b63b5, #6db3f8);
+    --ok: light-dark(#157347, #4cc38a);
+    --panne: light-dark(#b42318, #ff8b7e);
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--fond); color: var(--texte); font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 1.75rem; line-height: 1.2; }
+  h2 { font-size: 1.2rem; margin: 44px 0 6px; }
+  h3 { font-size: 1rem; }
+  p { max-width: 70ch; }
+  .doux { color: var(--doux); }
+  code { font: 0.88em ui-monospace, Menlo, monospace; overflow-wrap: anywhere; }
+  #resume { margin-top: 14px; font-weight: 600; }
+  .grille { display: grid; gap: 14px; margin-top: 16px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+  .carte { background: var(--carte); border: 1px solid var(--trait); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 8px; }
+  .titre { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .etat { font-size: 0.85rem; font-weight: 600; color: var(--doux); white-space: nowrap; }
+  .etat.ok { color: var(--ok); }
+  .etat.panne { color: var(--panne); }
+  .carte .fichier { margin-top: auto; font-size: 0.85rem; color: var(--doux); }
+  a { color: var(--accent); }
+  .tests button { font: inherit; text-align: left; color: inherit; background: var(--carte); border: 1px solid var(--trait); border-radius: 10px; padding: 16px; cursor: pointer; display: flex; flex-direction: column; gap: 4px; }
+  .tests button:hover { border-color: var(--accent); }
+  .tests button:focus-visible, a:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .tests button:disabled { opacity: 0.6; cursor: wait; }
+  .tests strong { display: block; color: var(--accent); }
+  .tests { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+  #message { min-height: 1.6em; margin-top: 12px; }
+  .compteurs { display: flex; flex-wrap: wrap; gap: 28px; margin: 16px 0; }
+  .compteurs b { display: block; font-size: 1.9rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .defile { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--carte); border: 1px solid var(--trait); }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--trait); font-variant-numeric: tabular-nums; }
+  th { font-size: 0.85rem; color: var(--doux); }
+  ul, ol { padding-left: 1.3em; margin-top: 8px; }
+  li { margin: 6px 0; max-width: 75ch; }
+</style>
+</head>
+<body>
+<main>
+  <h1>OPENERA, page de contrôle</h1>
+  <p class="doux">Une suite bureautique chiffrée hébergée soi-même, surveillée par un détecteur d'intrusion et des tableaux de bord. Tout tourne sur ce PC, dans des conteneurs Docker.</p>
+  <p id="resume" role="status">Vérification des services…</p>
+
+  <h2>Les services</h2>
+  <div class="grille" id="services"></div>
+
+  <h2>Tester le détecteur d'intrusion</h2>
+  <p class="doux">Chaque bouton envoie de vrais paquets réseau à l'IDS, à l'intérieur de Docker. Rien ne sort du PC.</p>
+  <div class="grille tests">
+    <button data-test="xmas"><strong>Scan XMAS</strong>5 paquets avec FIN, PSH et URG allumés ensemble. Aucune vraie connexion ne fait ça : détecté dès le premier.</button>
+    <button data-test="null"><strong>Scan NULL</strong>5 paquets sans aucun flag TCP. Impossible aussi dans un trafic normal.</button>
+    <button data-test="syn"><strong>SYN flood</strong>63 demandes de connexion d'un coup. <span>L'IDS alerte au-delà de <span id="seuil">20 en 5</span> secondes pour une même IP.</span></button>
+    <button data-test="normal"><strong>Trafic normal</strong>3 demandes de connexion. L'IDS doit rester silencieux.</button>
+  </div>
+  <p id="message" role="status"></p>
+  <div class="compteurs">
+    <div><b id="n-XMAS">–</b>XMAS</div>
+    <div><b id="n-NULL">–</b>NULL</div>
+    <div><b id="n-SYN_FLOOD">–</b>SYN flood</div>
+    <div><b id="n-paquets">–</b>paquets TCP analysés</div>
+  </div>
+  <div class="defile"><table>
+    <thead><tr><th>Heure</th><th>IP source</th><th>Attaque</th></tr></thead>
+    <tbody id="journal"><tr><td colspan="3" class="doux">Aucune attaque pour l'instant.</td></tr></tbody>
+  </table></div>
+
+  <h2>Alertes Prometheus</h2>
+  <ul id="alertes"><li class="doux">Chargement…</li></ul>
+
+  <h2>Ce qui se passe après un clic sur « Scan XMAS »</h2>
+  <ol>
+    <li>Le conteneur <code>attaquant</code> envoie 5 paquets au conteneur <code>ids</code>.</li>
+    <li>Scapy les capture et <code>detection.py</code> lit leurs flags : <code>0x29</code>, donc XMAS.</li>
+    <li>Le compteur <code>ids_attacks_total{type="XMAS"}</code> augmente de 5.</li>
+    <li>Prometheus relève ce compteur toutes les 5 secondes, et l'alerte <code>AttaqueDetectee</code> se déclenche.</li>
+    <li>La courbe « Attaques par minute » monte dans Grafana.</li>
+  </ol>
+</main>
+
+<script>
+const SERVICES = [
+  { nom: "CryptPad", lien: "http://localhost:3000", texte: "La suite bureautique : documents, tableurs, kanban. Le navigateur chiffre tout avant l'envoi, le serveur ne peut rien lire.", fichier: "vm-cryptpad/config/config.js", requete: "min(probe_success)" },
+  { nom: "Nginx", texte: "La porte d'entrée. Il affiche le portail OPENERA et transmet le reste à CryptPad. En production, il ajoute le HTTPS.", fichier: "vm-cryptpad/nginx/cryptpad.conf", direct: true },
+  { nom: "IDS Python", texte: "Écoute le réseau avec Scapy et repère les scans XMAS, NULL et les SYN flood.", fichier: "vm-cryptpad/ids/detection.py", requete: "min(ids_sniffer_actif)" },
+  { nom: "Prometheus", lien: "http://localhost:9090/targets", texte: "Relève les chiffres de chaque service toutes les 5 secondes, les garde et déclenche les alertes.", fichier: "vm-supervision/config/prometheus.yml", requete: "vector(1)" },
+  { nom: "Grafana", lien: "http://localhost:3002/d/openera", texte: "Transforme les chiffres de Prometheus en courbes. Le tableau de bord OPENERA est déjà installé.", fichier: "vm-supervision/config/grafana/tableaux/openera.json" },
+  { nom: "Blackbox", texte: "Joue le rôle d'un visiteur : ouvre CryptPad toutes les 5 secondes et note s'il répond, et en combien de temps.", fichier: "vm-supervision/config/blackbox.yml", requete: 'min(up{job="website_status"})' },
+  { nom: "Node exporter", texte: "Donne le processeur, la mémoire et le disque de la machine.", fichier: "vm-supervision/docker-compose.yml", requete: 'min(up{job="machine"})' },
+];
+
+const $ = (id) => document.getElementById(id);
+const el = (balise, texte, classe) => {
+  const e = document.createElement(balise);
+  if (texte !== undefined) e.textContent = texte;
+  if (classe) e.className = classe;
+  return e;
+};
+
+for (const s of SERVICES) {
+  const carte = el("article", undefined, "carte");
+  const titre = el("div", undefined, "titre");
+  s.etat = el("span", s.requete || s.direct ? "…" : "", "etat");
+  titre.append(el("h3", s.nom), s.etat);
+  carte.append(titre, el("p", s.texte));
+  if (s.lien) {
+    const a = el("a", "Ouvrir " + s.nom);
+    a.href = s.lien; a.target = "_blank"; a.rel = "noopener";
+    carte.append(a);
+  }
+  const f = el("p", undefined, "fichier");
+  f.append(el("code", s.fichier));
+  carte.append(f);
+  $("services").append(carte);
+}
+
+async function lire(url, options) {
+  const r = await fetch(url, { signal: AbortSignal.timeout(8000), ...options });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+async function verifierServices() {
+  let enPanne = [];
+  await Promise.all(SERVICES.map(async (s) => {
+    if (!s.requete && !s.direct) return;
+    let marche = Boolean(s.direct);
+    if (s.requete) {
+      try {
+        const r = await lire("/api/prometheus?query=" + encodeURIComponent(s.requete));
+        marche = r.data.result[0]?.value[1] === "1";
+      } catch { marche = false; }
+    }
+    s.etat.textContent = marche ? "En marche" : "Pas encore prêt";
+    s.etat.className = "etat " + (marche ? "ok" : "panne");
+    if (!marche) enPanne.push(s.nom);
+  }));
+  $("resume").textContent = enPanne.length
+    ? "En attente : " + enPanne.join(", ") + ". CryptPad met 1 à 2 minutes au premier démarrage."
+    : "Tous les services surveillés sont en marche.";
+}
+
+async function lireIds() {
+  try {
+    const e = await lire("/api/ids");
+    for (const [type, n] of Object.entries(e.attaques)) $("n-" + type).textContent = n;
+    $("n-paquets").textContent = e.paquets.toLocaleString("fr-FR");
+    $("seuil").textContent = `${e.seuil_syn} en ${e.fenetre}`;
+    if (e.journal.length) {
+      $("journal").replaceChildren(...e.journal.slice(0, 12).map((l) => {
+        const tr = el("tr");
+        tr.append(el("td", l.heure), el("td", l.ip), el("td", l.type));
+        return tr;
+      }));
+    }
+    return e;
+  } catch { return null; }
+}
+
+async function lireAlertes() {
+  try {
+    const r = await lire("/api/alertes");
+    const actives = r.data.alerts.filter((a) => a.state === "firing");
+    $("alertes").replaceChildren(...(actives.length
+      ? actives.map((a) => el("li", a.annotations.resume))
+      : [el("li", "Aucune alerte en cours.", "doux")]));
+  } catch {
+    $("alertes").replaceChildren(el("li", "Prometheus ne répond pas encore.", "doux"));
+  }
+}
+
+const total = (e) => Object.values(e.attaques).reduce((a, b) => a + b, 0);
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+for (const bouton of document.querySelectorAll("[data-test]")) {
+  bouton.addEventListener("click", async () => {
+    const boutons = document.querySelectorAll("[data-test]");
+    boutons.forEach((b) => (b.disabled = true));
+    $("message").textContent = "Envoi des paquets…";
+    try {
+      const avant = await lireIds();
+      const r = await lire("/api/attaque/" + bouton.dataset.test, { method: "POST", headers: { "X-Openera": "demo" } });
+      await pause(1200);
+      const apres = await lireIds();
+      if (!avant || !apres) throw new Error("ids");
+      const n = total(apres) - total(avant);
+      const alertes = n === 0 ? "aucune alerte" : n === 1 ? "1 alerte" : n + " alertes";
+      $("message").textContent = `${r.paquets} paquets envoyés, ${alertes} de l'IDS.`;
+    } catch {
+      $("message").textContent = "Le test n'a pas abouti. Réessayer quand l'IDS est « En marche ».";
+    }
+    boutons.forEach((b) => (b.disabled = false));
+  });
+}
+
+async function boucle(action, ms) { for (;;) { await action(); await pause(ms); } }
+boucle(verifierServices, 5000);
+boucle(lireIds, 2000);
+boucle(lireAlertes, 5000);
+</script>
+</body>
+</html>

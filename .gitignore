@@ -1,0 +1,20 @@
+# Secrets
+.env
+*.key
+*.crt
+*.pem
+
+# Données CryptPad et volumes
+vm-cryptpad/data/
+vm-cryptpad/onlyoffice-dist/
+vm-cryptpad/onlyoffice-conf/
+backups/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Système
+.DS_Store
+*.log

@@ -44,8 +44,8 @@ flowchart LR
 Il faut seulement [Docker](https://www.docker.com/products/docker-desktop/) (Mac, Windows ou Linux).
 
 ```bash
-git clone https://github.com/1samy0/openera-securite-supervision.git
-cd openera-securite-supervision
+git clone https://github.com/1samy0/openera.git
+cd openera
 docker compose up -d --build
 ```
 

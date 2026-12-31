@@ -44,7 +44,7 @@ flowchart LR
 Il faut seulement [Docker](https://www.docker.com/products/docker-desktop/) (Mac, Windows ou Linux).
 
 ```bash
-git clone https://github.com/1samy0/openera.git
+git clone https://github.com/samy-bekhti/openera.git
 cd openera
 docker compose up -d --build
 ```

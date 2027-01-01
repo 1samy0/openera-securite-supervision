@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Générateur de trafic de test pour la démo (équivalent de hping3).
 
 La cible est fixée au démarrage : on ne peut pas la choisir depuis la requête.

@@ -1,10 +1,7 @@
-"""Tests des règles de l'IDS : python3 -m unittest discover tests"""
-import sys
+"""Tests des règles de l'IDS. Usage : uvx pytest"""
 import unittest
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "vm-cryptpad" / "ids"))
-from detection import Detecteur  # noqa: E402
+from detection import Detecteur
 
 SYN, SYN_ACK, ACK, PSH_ACK, FIN_ACK, RST = 0x02, 0x12, 0x10, 0x18, 0x11, 0x04
 
@@ -46,7 +43,3 @@ class TestDetecteur(unittest.TestCase):
         for i in range(5000):
             self.ids.analyser(f"10.{i // 256}.{i % 256}.1", SYN)
         self.assertLessEqual(len(self.ids.syn_par_ip), 100)
-
-
-if __name__ == "__main__":
-    unittest.main()

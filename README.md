@@ -53,11 +53,13 @@ flowchart LR
 
 | Étape | La question posée | L'outil |
 |---|---|---|
-| **1. Lint** | Le code est-il bien écrit ? | flake8 |
-| **2. Tests** | L'IDS reconnaît-il les attaques ? | unittest (Python) |
+| **1. Lint** | Le code est-il bien écrit ? | Ruff |
+| **2. Tests** | L'IDS reconnaît-il les attaques ? | pytest |
 | **3. Qualité** | Y a-t-il des bugs ou des failles ? | SonarQube |
 | **4. Paquet** | On met l'IDS dans une image Docker et on la publie | GitHub Registry |
 | **5. Déploiement de test** | On lance tout et on simule des attaques : est-ce que ça marche ? | Docker Compose |
+
+Ruff et pytest sont lancés avec **uv**, un outil qui installe et lance les programmes Python en une commande.
 
 Tout est dans un seul fichier : [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 

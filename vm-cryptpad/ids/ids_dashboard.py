@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Même IDS que ids_prometheus.py, avec en plus une petite page web.
 
 Usage : sudo python3 ids_dashboard.py [interface]
@@ -6,13 +5,12 @@ Page web : port 5000    État en JSON : /etat    Métriques Prometheus : port 80
 """
 import os
 import threading
+import time
 from collections import deque
-from datetime import datetime
-
-from flask import Flask, jsonify, render_template_string
-from prometheus_client import REGISTRY, start_http_server
 
 import ids_prometheus as ids
+from flask import Flask, jsonify, render_template_string
+from prometheus_client import REGISTRY, start_http_server
 
 PORT_WEB = int(os.environ.get("IDS_PORT_WEB", "5000"))
 
@@ -62,7 +60,7 @@ PAGE = """
 def noter_alerte(type_attaque, ip_source):
     totaux[type_attaque] += 1
     journal.appendleft({
-        "heure": datetime.now().strftime("%H:%M:%S"),
+        "heure": time.strftime("%H:%M:%S"),
         "ip": ip_source,
         "type": type_attaque,
     })

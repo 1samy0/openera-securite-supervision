@@ -1,7 +1,5 @@
-# La pipeline : à chaque push, GitHub lance ces 5 étapes dans l'ordre.
-# Si une étape échoue, les suivantes ne se lancent pas.
-#
-#   1. Lint  ->  2. Tests  ->  3. Qualité  ->  4. Paquet  ->  5. Déploiement
+# À chaque push, GitHub lance ces 5 étapes dans l'ordre.
+# Si une étape échoue, tout s'arrête.
 
 name: Pipeline
 
@@ -9,53 +7,66 @@ on:
   push:
     branches: [main]
 
-env:
-  IMAGE: ghcr.io/samy-bekhti/openera-ids:latest
-
 jobs:
   lint:
     name: 1. Lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - run: pip install flake8
-      - run: flake8                      # le code Python est-il bien écrit ?
+      - name: Récupérer le code
+        uses: actions/checkout@v6
+      - name: Installer uv
+        run: pip install uv
+      - name: Vérifier l'écriture du code avec Ruff
+        run: uvx ruff check
 
   tests:
     name: 2. Tests
     needs: lint
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - run: python3 -m unittest discover -v tests   # l'IDS reconnaît-il les attaques ?
+      - name: Récupérer le code
+        uses: actions/checkout@v6
+      - name: Installer uv
+        run: pip install uv
+      - name: Lancer les tests avec pytest
+        run: uvx pytest
 
   qualite:
-    name: 3. Qualité (SonarQube)
+    name: 3. Qualité
     needs: tests
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - run: bash sonar.sh               # y a-t-il des bugs ou des failles ?
+      - name: Récupérer le code
+        uses: actions/checkout@v6
+      - name: Chercher les bugs et les failles avec SonarQube
+        run: bash sonar.sh
 
   paquet:
-    name: 4. Paquet (GitHub Registry)
+    name: 4. Paquet
     needs: qualite
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-      packages: write                    # droit de publier un paquet
+      packages: write
     steps:
-      - uses: actions/checkout@v6
-      - run: docker build -t "$IMAGE" vm-cryptpad/ids
-      - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
-      - run: docker push "$IMAGE"
+      - name: Récupérer le code
+        uses: actions/checkout@v6
+      - name: Construire l'image Docker
+        run: docker compose build ids
+      - name: Se connecter au registre GitHub
+        run: echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u samy-bekhti --password-stdin
+      - name: Publier l'image
+        run: docker compose push ids
 
   deploiement:
     name: 5. Déploiement de test
     needs: paquet
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - run: docker compose pull ids     # télécharge le paquet
-      - run: docker compose up -d        # lance tout le projet
-      - run: bash demo/test.sh           # envoie de fausses attaques : l'IDS les voit-il ?
+      - name: Récupérer le code
+        uses: actions/checkout@v6
+      - name: Télécharger l'image
+        run: docker compose pull ids
+      - name: Lancer le projet
+        run: docker compose up -d
+      - name: Simuler des attaques et vérifier que l'IDS les voit
+        run: bash demo/test.sh

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """IDS : écoute le réseau, détecte les scans et expose les compteurs à Prometheus.
 
 Usage : sudo python3 ids_prometheus.py [interface]
@@ -7,10 +6,9 @@ import os
 import sys
 import time
 
+from detection import TYPES_ATTAQUE, Detecteur
 from prometheus_client import Counter, Gauge, start_http_server
 from scapy.all import IP, TCP, sniff
-
-from detection import TYPES_ATTAQUE, Detecteur
 
 # --- CONFIGURATION ---
 # Interface réseau : argument, variable IDS_INTERFACE, ou ens33 par défaut (vérifier avec "ip a")
@@ -58,7 +56,7 @@ def ecouter(sur_alerte=None):
             )
         except PermissionError:
             sys.exit("[ERREUR] Droits insuffisants : relancer avec sudo.")
-        except Exception as erreur:   # l'IDS doit survivre à une coupure réseau
+        except Exception as erreur:  # noqa: BLE001 (l'IDS doit survivre à une coupure réseau)
             print(f"[ERREUR] Écoute interrompue : {erreur}", flush=True)
         ACTIF.set(0)
         time.sleep(5)

@@ -1,47 +1,29 @@
-# OPENERA – Sécurité & supervision d'une suite collaborative auto-hébergée
+# OPENERA
 
-Projet informatique de 3e année à l'**ESIEA** (S4, octobre 2025 – février 2026), réalisé en équipe de 5.
-Objectif du commanditaire : remplacer Microsoft 365 par **CryptPad** (suite collaborative chiffrée de bout en bout), hébergé en interne, en HTTPS, supervisé, sauvegardé, avec un outil Python d'analyse du trafic réseau.
+**Le projet en une phrase :** remplacer Microsoft 365 par un outil gratuit installé sur nos propres serveurs, et le protéger.
 
-> **Mon rôle : responsable sécurité.** Ce dépôt regroupe **ma partie** du projet : HTTPS & reverse proxy, IDS Python, supervision et alertes, sauvegardes, personnalisation du portail.
-> L'infrastructure as code (Terraform, Packer, Vagrant, pfSense, VLAN) a été réalisée par d'autres membres de l'équipe dans le dépôt GitLab de l'école ; elle n'est pas reprise ici.
+Projet d'école (ESIEA, octobre 2025 à février 2026), réalisé à 5. **Mon rôle : responsable sécurité.**
 
-## Architecture (laboratoire de démonstration)
+## À quoi sert chaque outil ?
+
+| Outil | À quoi il sert |
+|---|---|
+| **CryptPad** | Écrire des documents à plusieurs, comme Word en ligne, mais chiffré |
+| **Docker** | Lancer chaque outil dans une « boîte » séparée, avec une seule commande |
+| **Nginx** | La porte d'entrée : il reçoit les visiteurs et passe le site en HTTPS |
+| **IDS** (programme Python) | L'alarme : il écoute le réseau et prévient quand il voit une attaque |
+| **Prometheus** | Il relève les chiffres toutes les 5 secondes (attaques, mémoire, pannes) |
+| **Grafana** | Il affiche ces chiffres dans des graphiques |
 
 ```mermaid
 flowchart LR
-    U[Utilisateur] -->|HTTPS 443| CF[Cloudflare Tunnel]
-    CF --> NG[Nginx<br/>reverse proxy TLS]
-    subgraph VM1 [VM cryptpad]
-        NG --> CP[CryptPad<br/>Docker :3000]
-        IDS[IDS Python / Scapy<br/>:8000/metrics]
-        NE1[node-exporter :9100]
-        CA[cAdvisor :8080]
-    end
-    subgraph VM2 [VM supervision]
-        PR[Prometheus :9090] --> GR[Grafana :3000]
-        GR -->|alertes| SL[Slack]
-        BB[Blackbox exporter]
-    end
-    PR -->|scrape| IDS
-    PR -->|scrape| NE1
-    PR -->|scrape| CA
-    BB -->|sonde HTTP| CF
+    V[Visiteur] --> N[Nginx] --> C[CryptPad]
+    A[Attaquant] --> I[IDS] --> P[Prometheus] --> G[Grafana]
 ```
 
-| Composant | Rôle |
-|---|---|
-| CryptPad (Docker Compose) | Suite collaborative chiffrée côté client |
-| Nginx | Reverse proxy, terminaison TLS, redirection 80 → 443, en-têtes de sécurité, WebSocket |
-| Cloudflare Tunnel (`cloudflared`) | Publication du service sans ouvrir de port entrant |
-| IDS Python (Scapy + prometheus_client) | Détection des scans XMAS et NULL et des SYN flood ; métrique `ids_attacks_total` |
-| Prometheus, node-exporter, cAdvisor, Blackbox | Collecte des métriques système, conteneurs et disponibilité du site |
-| Grafana | Tableaux de bord et alertes (Slack) |
-| Script de sauvegarde + cron | Archive quotidienne des données, rotation 7 jours |
+## Lancer le projet
 
-## Voir le projet tourner en 5 minutes
-
-Il faut seulement [Docker](https://www.docker.com/products/docker-desktop/) (Mac, Windows ou Linux).
+Il faut seulement [Docker](https://www.docker.com/products/docker-desktop/).
 
 ```bash
 git clone https://github.com/samy-bekhti/openera.git
@@ -49,97 +31,69 @@ cd openera
 docker compose up -d --build
 ```
 
-Sur Mac, `bash demarrer.command` fait la même chose, démarre Docker si besoin et ouvre la page.
+Ouvrir ensuite **<http://localhost:8088>** : la page montre l'état des services et des boutons pour simuler une attaque.
 
 | Adresse | Ce qu'on y trouve |
 |---|---|
-| <http://localhost:8088> | **Page de contrôle** : état des services, boutons pour attaquer l'IDS, journal en direct |
-| <http://localhost:3000> | Le portail OPENERA, puis CryptPad |
-| <http://localhost:3002> | Le tableau de bord Grafana |
-| <http://localhost:9090> | Prometheus |
+| <http://localhost:8088> | La page de contrôle |
+| <http://localhost:3000> | CryptPad |
+| <http://localhost:3002> | Les graphiques Grafana |
 
-`bash demo/test.sh` vérifie automatiquement que tout répond et que l'IDS détecte bien les attaques.
-Pour arrêter : `docker compose down` (ajouter `-v` pour effacer aussi les données).
+Pour tout arrêter : `docker compose down`
 
-## Contenu du dépôt
+## La pipeline
 
-```
-compose.yaml                démo complète sur un seul PC
-demo/                       page de contrôle, générateur de paquets, test de bout en bout
-vm-cryptpad/
-  docker-compose.yml        CryptPad, node-exporter, cAdvisor
-  config/config.js          configuration CryptPad
-  nginx/cryptpad.conf       reverse proxy HTTPS
-  nginx/portail/index.html  portail d'accueil personnalisé
-  ids/detection.py          règles de détection (sans dépendance, testées)
-  ids/ids_prometheus.py     écoute réseau + export Prometheus
-  ids/ids_dashboard.py      même IDS avec une page web
-vm-supervision/
-  docker-compose.yml        Prometheus, Grafana, node-exporter, Blackbox
-  config/                   cibles, alertes, tableau de bord Grafana
-scripts/
-  generate_ssl.sh           certificat et clé privée
-  backup_cryptpad.sh        sauvegarde, vérification, rotation
-tests/                      tests unitaires de l'IDS
-docs/AUDIT.md               problèmes trouvés à la relecture, corrections, limites
+Une pipeline, c'est une suite de contrôles automatiques. À chaque modification du code, GitHub lance ces 5 étapes dans l'ordre.
+**Si une étape échoue, tout s'arrête.**
+
+```mermaid
+flowchart LR
+    L[1. Lint] --> T[2. Tests] --> Q[3. Qualité] --> P[4. Paquet] --> D[5. Déploiement]
 ```
 
-## L'IDS en bref
-
-Le script écoute l'interface réseau avec Scapy et regarde les **flags TCP** de chaque paquet :
-
-| Flags | Valeur | Interprétation |
+| Étape | La question posée | L'outil |
 |---|---|---|
-| FIN + PSH + URG | `0x29` | scan XMAS : alerte dès le premier paquet |
-| aucun | `0x00` | scan NULL : alerte dès le premier paquet |
-| SYN seul | `0x02` | normal en soi ; SYN flood au-delà de 20 en 5 secondes pour une même IP |
+| **1. Lint** | Le code est-il bien écrit ? | flake8 |
+| **2. Tests** | L'IDS reconnaît-il les attaques ? | unittest (Python) |
+| **3. Qualité** | Y a-t-il des bugs ou des failles ? | SonarQube |
+| **4. Paquet** | On met l'IDS dans une image Docker et on la publie | GitHub Registry |
+| **5. Déploiement de test** | On lance tout et on simule des attaques : est-ce que ça marche ? | Docker Compose |
 
-Chaque détection incrémente `ids_attacks_total{type="..."}`. Prometheus collecte la métrique toutes les 5 s et
-déclenche l'alerte `AttaqueDetectee` ; Grafana affiche `increase(ids_attacks_total[1m])`.
+Tout est dans un seul fichier : [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
-Pendant le projet, les tests ont été faits en laboratoire isolé avec `hping3` depuis la VM de supervision, et
-les alertes partaient sur Slack.
+Le paquet publié : `ghcr.io/samy-bekhti/openera-ids`
 
-## Installer sur deux VM (comme dans le projet)
+## Comment l'IDS reconnaît une attaque
 
-```bash
-# --- VM cryptpad (Debian) ---
-sudo apt install nginx python3-scapy python3-prometheus-client python3-flask
-sudo bash scripts/generate_ssl.sh openera.example.com
-sudo cp vm-cryptpad/nginx/cryptpad.conf /etc/nginx/sites-enabled/
-sudo mkdir -p /var/www/openera && sudo cp vm-cryptpad/nginx/portail/index.html /var/www/openera/
-sudo nginx -t && sudo systemctl reload nginx
+Chaque paquet réseau porte des étiquettes, les « flags ». L'IDS les lit :
 
-cd vm-cryptpad
-mkdir -p data/{blob,block,customize,data,files}
-sudo chown -R 4001:4001 data          # utilisateur du conteneur CryptPad
-docker compose up -d
-sudo python3 ids/ids_prometheus.py ens33   # interface à vérifier avec « ip a »
+| Ce qu'il voit | Ce que ça veut dire |
+|---|---|
+| Un paquet avec des étiquettes qui ne vont jamais ensemble | **Scan XMAS** : quelqu'un cherche une porte ouverte |
+| Un paquet sans aucune étiquette | **Scan NULL** : même but, autre technique |
+| Plus de 20 demandes de connexion en 5 secondes | **SYN flood** : quelqu'un essaie de saturer le serveur |
 
-# --- VM supervision ---
-cp .env.example vm-supervision/.env   # puis changer le mot de passe Grafana
-cd vm-supervision && docker compose up -d
+## Où se trouve quoi ?
+
+```
+compose.yaml       lance tout le projet
+vm-cryptpad/       CryptPad, Nginx et l'IDS (dossier ids/)
+vm-supervision/    Prometheus et Grafana
+scripts/           sauvegarde et certificat HTTPS
+demo/              page de contrôle et fausses attaques
+tests/             tests de l'IDS
+sonar.sh           analyse de qualité avec SonarQube
+docs/              installation sur deux serveurs, et liste des problèmes corrigés
 ```
 
-Le domaine `openera.example.com` et l'adresse `10.0.0.100` sont des exemples à remplacer.
+## Ce qu'on retient
 
-## Intégration continue
+- **Pas de conteneur en root.** SonarQube l'a signalé : les programmes n'ont maintenant que les droits nécessaires.
+- **Trop d'alertes tue l'alerte.** L'IDS prévenait à chaque connexion normale. Il y a maintenant un seuil : 20 en 5 secondes.
+- **Tester pour de vrai.** Plusieurs erreurs ne se voyaient qu'en lançant le projet ([la liste](docs/AUDIT.md)).
 
-À chaque push, GitHub Actions :
+## L'équipe
 
-1. vérifie le style du code Python et lance les tests de l'IDS ;
-2. analyse les scripts Bash (`shellcheck`) ;
-3. valide les fichiers YAML, Docker Compose, Prometheus et Nginx ;
-4. **lance toute la démo, attaque l'IDS et vérifie qu'il détecte** (`demo/test.sh`) ;
-5. recherche des secrets oubliés (`gitleaks`).
+Samy Bekhti (sécurité), Erwan Hammache (DevOps), Jonadab Tokplen (infrastructure et réseau), Paul Rouquette (Scrum Master), Alexandre Héry (développement).
 
-## Ce que j'ai appris / améliorations possibles
-
-- Ne jamais versionner de secrets : `.gitignore` sur `*.key`, `*.crt`, `*.pem`, `.env`, et scan automatique en CI.
-- Régler les seuils d'alerte pour éviter l'« alert fatigue » : trop d'alertes, plus personne ne les lit.
-- Tester vraiment : plusieurs défauts listés dans [l'audit](docs/AUDIT.md) ne se voyaient pas à la lecture.
-- Pistes : certificats Let's Encrypt, sauvegardes hors de la VM, test de restauration, déploiement depuis la pipeline.
-
-## Équipe
-
-Samy Bekhti (responsable sécurité), Erwan Hammache (DevOps), Jonadab Tokplen (responsable infra réseau), Paul Rouquette (Scrum Master), Alexandre Héry (développeur full-stack). Encadrant : Yacine Zalani.
+Ce dépôt contient ma partie. Les machines virtuelles et le pare-feu (Terraform, Packer, Vagrant, pfSense) ont été faits par d'autres membres de l'équipe et ne sont pas ici.

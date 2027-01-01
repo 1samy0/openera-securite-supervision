@@ -208,7 +208,7 @@ for (const bouton of document.querySelectorAll("[data-test]")) {
   });
 }
 
-async function boucle(action, ms) { for (;;) { await action(); await pause(ms); } }
+async function boucle(action, ms) { await action(); setTimeout(() => boucle(action, ms), ms); }
 boucle(verifierServices, 5000);
 boucle(lireIds, 2000);
 boucle(lireAlertes, 5000);

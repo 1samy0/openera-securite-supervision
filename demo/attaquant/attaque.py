@@ -51,4 +51,5 @@ class Requete(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", 9000), Requete).serve_forever()
+    # HTTP suffit, ce service reste dans le réseau interne de Docker
+    ThreadingHTTPServer(("0.0.0.0", 9000), Requete).serve_forever()  # NOSONAR

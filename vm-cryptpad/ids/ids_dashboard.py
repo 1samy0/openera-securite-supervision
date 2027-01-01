@@ -16,7 +16,7 @@ import ids_prometheus as ids
 
 PORT_WEB = int(os.environ.get("IDS_PORT_WEB", "5000"))
 
-app = Flask(__name__)
+app = Flask(__name__)   # NOSONAR : page en lecture seule, sans formulaire à protéger
 journal = deque(maxlen=50)   # les 50 dernières alertes
 totaux = {type_attaque: 0 for type_attaque in ids.TYPES_ATTAQUE}
 
@@ -93,4 +93,4 @@ def etat():
 if __name__ == "__main__":
     start_http_server(ids.PORT)
     threading.Thread(target=ids.ecouter, args=(noter_alerte,), daemon=True).start()
-    app.run(host="0.0.0.0", port=PORT_WEB)
+    app.run(host="0.0.0.0", port=PORT_WEB)   # NOSONAR : il faut écouter partout pour être joignable dans Docker

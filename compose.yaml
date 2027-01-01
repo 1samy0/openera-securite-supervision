@@ -35,6 +35,7 @@ services:
       - "127.0.0.1:3001:3001"   # bac à sable de CryptPad
 
   ids:
+    image: ghcr.io/samy-bekhti/openera-ids:latest
     build: ./vm-cryptpad/ids
     restart: unless-stopped
     environment:

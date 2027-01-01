@@ -10,5 +10,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY *.py ./
 
+# Dans un conteneur, la carte réseau s'appelle toujours eth0
+ENV IDS_INTERFACE=eth0
+
 EXPOSE 5000 8000
 CMD ["python", "ids_dashboard.py"]
